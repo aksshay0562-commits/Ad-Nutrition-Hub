@@ -41,8 +41,19 @@ import {
   Wifi,
   WifiOff,
   AlertCircle,
-  CloudOff
+  CloudOff,
+  BarChart3
 } from 'lucide-react';
+import { 
+  ResponsiveContainer, 
+  BarChart, 
+  Bar, 
+  XAxis, 
+  YAxis, 
+  Tooltip as RechartsTooltip, 
+  CartesianGrid, 
+  Cell 
+} from 'recharts';
 import { orderTrackerSyncService, CachedWhatsAppOrderAttempt } from '../services/orderTrackerSyncService';
 import { STORE_INFO } from '../types';
 import { 
@@ -58,6 +69,7 @@ import {
   OrderTrackingStatus, 
   ORDER_STATUS_CONFIG, 
   ALL_ORDER_STATUSES,
+  ORDER_TRACKING_STORAGE_KEY,
   getOrderTrackingHistory, 
   recordOrderSearch, 
   updateOrderTrackingStatus, 
@@ -154,6 +166,122 @@ export const FloatingWhatsApp: React.FC<FloatingWhatsAppProps> = ({
   const deliveredCount = React.useMemo(() => {
     return trackingHistory.filter((item) => item.status === 'Delivered').length;
   }, [trackingHistory]);
+
+  const enquiryCount = React.useMemo(() => {
+    return trackingHistory.filter((item) => item.status === 'Enquiry Sent').length;
+  }, [trackingHistory]);
+
+  // Recharts Bar Chart Data: Visualizing count of orders by status (Dispatched, Delivered, Enquiry Sent)
+  const statusChartData = React.useMemo(() => {
+    // 3 core statuses requested by user: Dispatched, Delivered, Enquiry Sent
+    const coreStatusConfigs: Array<{
+      status: OrderTrackingStatus;
+      label: string;
+      shortLabel: string;
+      fill: string;
+      accent: string;
+      icon: string;
+    }> = [
+      {
+        status: 'Dispatched',
+        label: 'Dispatched',
+        shortLabel: 'Dispatched',
+        fill: '#9333ea', // Purple-600
+        accent: '#c084fc', // Purple-400
+        icon: '🚚',
+      },
+      {
+        status: 'Delivered',
+        label: 'Delivered',
+        shortLabel: 'Delivered',
+        fill: '#059669', // Emerald-600
+        accent: '#34d399', // Emerald-400
+        icon: '✅',
+      },
+      {
+        status: 'Enquiry Sent',
+        label: 'Enquiry Sent',
+        shortLabel: 'Enquiry',
+        fill: '#0284c7', // Sky-600
+        accent: '#38bdf8', // Sky-400
+        icon: '💬',
+      },
+    ];
+
+    // Check if user has orders with other statuses in trackingHistory
+    const coreKeys = new Set(coreStatusConfigs.map((c) => c.status));
+    const extraStatuses = ALL_ORDER_STATUSES.filter(
+      (s) => !coreKeys.has(s) && trackingHistory.some((item) => item.status === s)
+    );
+
+    const extraConfigs = extraStatuses.map((statusKey) => {
+      const conf = ORDER_STATUS_CONFIG[statusKey] || ORDER_STATUS_CONFIG['Enquiry Sent'];
+      let fill = '#d97706';
+      let accent = '#fbbf24';
+      if (statusKey === 'Ready for Pickup') {
+        fill = '#2563eb';
+        accent = '#60a5fa';
+      }
+      return {
+        status: statusKey,
+        label: conf.label,
+        shortLabel: conf.shortLabel,
+        fill,
+        accent,
+        icon: conf.icon,
+      };
+    });
+
+    const allConfigs = [...coreStatusConfigs, ...extraConfigs];
+    const total = trackingHistory.length;
+
+    return allConfigs.map((item) => {
+      const count = trackingHistory.filter((h) => h.status === item.status).length;
+      const rawPercentage = total > 0 ? (count / total) * 100 : 0;
+      const exactPercentage = Number.isInteger(rawPercentage)
+        ? `${rawPercentage}%`
+        : `${Number(rawPercentage.toFixed(2))}%`;
+      return {
+        ...item,
+        count,
+        total,
+        rawPercentage,
+        exactPercentage,
+      };
+    });
+  }, [trackingHistory]);
+
+  // Quick helper to seed sample orders with Dispatched, Delivered, and Enquiry Sent
+  const handleLoadSampleOrders = () => {
+    triggerHaptic('success');
+    const sampleOrders: OrderTrackingHistoryItem[] = [
+      {
+        orderId: 'ORD-8941',
+        searchedAt: new Date(Date.now() - 1000 * 60 * 15).toISOString(),
+        status: 'Dispatched',
+        productHint: 'MuscleBlaze Biozyme Whey 2kg (Rich Chocolate)',
+        orderNote: 'Urgent express delivery requested',
+      },
+      {
+        orderId: 'ORD-7823',
+        searchedAt: new Date(Date.now() - 1000 * 60 * 60 * 3).toISOString(),
+        status: 'Delivered',
+        productHint: 'Optimum Nutrition Gold Standard 5lb',
+        orderNote: 'Customer picked up at Israna shop',
+      },
+      {
+        orderId: 'ORD-6519',
+        searchedAt: new Date(Date.now() - 1000 * 60 * 60 * 20).toISOString(),
+        status: 'Enquiry Sent',
+        productHint: 'Creatine Monohydrate 250g (Creapure)',
+        orderNote: 'Checking expiry batch and flavour',
+      },
+    ];
+    try {
+      localStorage.setItem(ORDER_TRACKING_STORAGE_KEY, JSON.stringify(sampleOrders));
+    } catch {}
+    setTrackingHistory(sampleOrders);
+  };
 
   const [csvExportSuccess, setCsvExportSuccess] = useState(false);
 
@@ -1981,6 +2109,224 @@ Visit the online catalog or walk in to check batch verification and current in-s
                     </div>
                   )}
 
+                  {/* Recharts Bar Chart: Visualizing Order Counts by Status (Dispatched, Delivered, Enquiry Sent) */}
+                  {trackingHistory.length > 0 && (
+                    <div 
+                      className="p-3 rounded-2xl bg-gradient-to-b from-neutral-900/90 via-neutral-950/95 to-neutral-950 border border-neutral-800 space-y-2.5 shadow-sm" 
+                      id="order-status-bar-chart-card"
+                    >
+                      {/* Bar Chart Header */}
+                      <div className="flex items-center justify-between text-[11px] pb-1 border-b border-neutral-800/80">
+                        <div className="flex items-center gap-1.5 font-bold text-neutral-200">
+                          <BarChart3 className="w-3.5 h-3.5 text-amber-400" />
+                          <span>Orders by Status Chart</span>
+                          <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-400/10 text-amber-400 font-bold border border-amber-400/20">
+                            Recharts
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          {historyStatusFilter !== 'All' ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('light');
+                                setHistoryStatusFilter('All');
+                              }}
+                              className="text-[10px] text-amber-400 hover:text-amber-300 font-semibold flex items-center gap-1 cursor-pointer bg-amber-400/10 px-1.5 py-0.5 rounded-md border border-amber-400/25 transition-colors"
+                              title="Reset status filter to show all orders"
+                            >
+                              <RotateCcw className="w-2.5 h-2.5" />
+                              <span>Reset ({historyStatusFilter})</span>
+                            </button>
+                          ) : (
+                            <span className="text-[9.5px] text-neutral-500 font-medium">Click bar to filter</span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Recharts Bar Chart Container */}
+                      <div className="w-full h-36 pt-1 select-none" id="order-status-recharts-container">
+                        <ResponsiveContainer width="100%" height={140}>
+                          <BarChart
+                            data={statusChartData}
+                            margin={{ top: 14, right: 8, left: -24, bottom: 2 }}
+                            onClick={(data: any) => {
+                              if (data && data.activePayload && data.activePayload.length > 0) {
+                                const clickedStatus = data.activePayload[0].payload.status as OrderTrackingStatus;
+                                triggerHaptic('light');
+                                setHistoryStatusFilter((prev) => (prev === clickedStatus ? 'All' : clickedStatus));
+                              }
+                            }}
+                          >
+                            <CartesianGrid strokeDasharray="3 3" stroke="#262626" vertical={false} />
+                            <XAxis
+                              dataKey="shortLabel"
+                              tick={{ fill: '#a3a3a3', fontSize: 10, fontWeight: 600 }}
+                              axisLine={{ stroke: '#383838' }}
+                              tickLine={false}
+                              dy={4}
+                            />
+                            <YAxis
+                              allowDecimals={false}
+                              tick={{ fill: '#737373', fontSize: 9, fontWeight: 500 }}
+                              axisLine={{ stroke: '#383838' }}
+                              tickLine={false}
+                              width={26}
+                              domain={[0, (dataMax: number) => Math.max(dataMax + 1, 3)]}
+                            />
+                            <RechartsTooltip
+                              cursor={{ fill: 'rgba(255, 255, 255, 0.05)' }}
+                              wrapperStyle={{ zIndex: 50, outline: 'none' }}
+                              content={({ active, payload }) => {
+                                if (active && payload && payload.length) {
+                                  const item = payload[0].payload as {
+                                    status: OrderTrackingStatus;
+                                    label: string;
+                                    icon: string;
+                                    accent: string;
+                                    fill: string;
+                                    count: number;
+                                    total?: number;
+                                    rawPercentage?: number;
+                                    exactPercentage?: string;
+                                  };
+                                  const total = trackingHistory.length || item.total || 0;
+                                  const rawPct = total > 0 ? (item.count / total) * 100 : 0;
+                                  const exactPctLabel =
+                                    item.exactPercentage ??
+                                    (Number.isInteger(rawPct)
+                                      ? `${rawPct}%`
+                                      : `${Number(rawPct.toFixed(2))}%`);
+                                  return (
+                                    <div
+                                      className="bg-neutral-900/95 backdrop-blur-md border border-neutral-700/80 p-2.5 rounded-xl shadow-2xl text-left min-w-[178px] pointer-events-none ring-1 ring-white/10 space-y-1.5"
+                                      id="order-status-recharts-tooltip"
+                                    >
+                                      <div className="flex items-center justify-between gap-2 border-b border-neutral-800 pb-1">
+                                        <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                                          <span>{item.icon}</span>
+                                          <span>{item.label}</span>
+                                        </div>
+                                        <span
+                                          className="w-2 h-2 rounded-full shrink-0"
+                                          style={{ backgroundColor: item.accent }}
+                                        />
+                                      </div>
+
+                                      <div className="space-y-1 pt-0.5">
+                                        <div className="flex items-baseline justify-between gap-3">
+                                          <span className="text-[10px] text-neutral-400 font-medium">
+                                            Orders Count:
+                                          </span>
+                                          <div className="flex items-baseline gap-1.5 font-mono">
+                                            <span className="text-xs font-black text-white">
+                                              {item.count}
+                                              <span className="text-[9.5px] font-normal text-neutral-400">
+                                                /{total}
+                                              </span>
+                                            </span>
+                                            <span
+                                              className="text-[10.5px] font-extrabold px-1.5 py-0.2 rounded-md border border-white/10 bg-neutral-800/90"
+                                              style={{ color: item.accent }}
+                                            >
+                                              {exactPctLabel}
+                                            </span>
+                                          </div>
+                                        </div>
+
+                                        <div className="flex items-center justify-between text-[9.5px] text-neutral-400">
+                                          <span>Share of total orders</span>
+                                          <span className="font-mono font-semibold text-neutral-200">
+                                            {exactPctLabel}
+                                          </span>
+                                        </div>
+
+                                        {/* Mini percentage share bar */}
+                                        <div className="h-1 w-full rounded-full bg-neutral-800 overflow-hidden">
+                                          <div
+                                            className="h-full rounded-full transition-all duration-300"
+                                            style={{
+                                              width: `${Math.min(100, Math.max(0, rawPct))}%`,
+                                              backgroundColor: item.accent,
+                                            }}
+                                          />
+                                        </div>
+                                      </div>
+
+                                      <p className="text-[9px] text-amber-400/90 font-medium pt-1 border-t border-neutral-800/80 italic">
+                                        Click bar to filter list
+                                      </p>
+                                    </div>
+                                  );
+                                }
+                                return null;
+                              }}
+                            />
+                            <Bar
+                              dataKey="count"
+                              radius={[5, 5, 0, 0]}
+                              isAnimationActive={true}
+                              animationDuration={600}
+                              className="cursor-pointer"
+                            >
+                              {statusChartData.map((entry, index) => {
+                                const isSelected = historyStatusFilter === entry.status;
+                                const isDimmed = historyStatusFilter !== 'All' && !isSelected;
+                                return (
+                                  <Cell
+                                    key={`status-cell-${index}`}
+                                    fill={entry.fill}
+                                    stroke={entry.accent}
+                                    strokeWidth={isSelected ? 2 : 1}
+                                    opacity={isDimmed ? 0.35 : 1}
+                                    className="cursor-pointer transition-opacity duration-200"
+                                  />
+                                );
+                              })}
+                            </Bar>
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+
+                      {/* Quick-Stat Status Badges Row (Dispatched, Delivered, Enquiry Sent) */}
+                      <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                        {statusChartData.slice(0, 3).map((item) => {
+                          const isSelected = historyStatusFilter === item.status;
+                          return (
+                            <button
+                              key={item.status}
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('light');
+                                setHistoryStatusFilter(isSelected ? 'All' : (item.status as OrderTrackingStatus));
+                              }}
+                              className={`p-1.5 rounded-xl border text-[10px] font-bold flex flex-col items-center justify-center transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'bg-neutral-800/95 border-amber-400/70 text-white shadow-sm ring-1 ring-amber-400/40'
+                                  : 'bg-neutral-900/60 hover:bg-neutral-800/80 border-neutral-800 text-neutral-300'
+                              }`}
+                              title={`Filter orders by ${item.label}`}
+                            >
+                              <div className="flex items-center gap-1 text-[10px]">
+                                <span>{item.icon}</span>
+                                <span className="truncate">{item.shortLabel}</span>
+                              </div>
+                              <div className="flex items-baseline gap-1 mt-0.5">
+                                <span className="font-mono text-xs font-black" style={{ color: item.accent }}>
+                                  {item.count}
+                                </span>
+                                <span className="text-[8.5px] text-neutral-500 font-normal">
+                                  {item.count === 1 ? 'order' : 'orders'}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Quick-Filter Toggle Bar */}
                   {trackingHistory.length > 0 && (
                     <div className="space-y-1.5 pt-0.5" id="order-history-filter-bar">
@@ -2068,14 +2414,26 @@ Visit the online catalog or walk in to check batch verification and current in-s
                       <p className="text-[11px] text-neutral-400 max-w-xs mx-auto">
                         Search for an order ID or place a quick order to see its live tracking status saved here.
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => setTrackerTab('search')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 text-xs font-bold transition-all cursor-pointer shadow-sm"
-                      >
-                        <Search className="w-3.5 h-3.5" />
-                        <span>Track an Order Now</span>
-                      </button>
+                      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setTrackerTab('search')}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 text-xs font-bold transition-all cursor-pointer shadow-sm"
+                        >
+                          <Search className="w-3.5 h-3.5" />
+                          <span>Track an Order</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleLoadSampleOrders}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-300 hover:text-white border border-neutral-750 text-xs font-semibold transition-all cursor-pointer"
+                          title="Load demo orders to view the Recharts status bar chart"
+                          id="empty-state-load-sample-orders-btn"
+                        >
+                          <BarChart3 className="w-3.5 h-3.5 text-amber-400" />
+                          <span>Load Sample Orders (View Chart)</span>
+                        </button>
+                      </div>
                     </div>
                   ) : filteredHistory.length === 0 ? (
                     <div className="py-6 text-center space-y-2 bg-neutral-950/40 rounded-xl border border-neutral-800/60 p-4">
